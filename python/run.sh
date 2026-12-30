@@ -5,7 +5,7 @@ results=${RESULTS_DIR:-/results}
 
 if [ "${1:-}" = selfcheck ]; then
 	python -c 'import pytest, openfeature.contrib.provider.ofrep'
-	python -m compileall -q /app/*.py >/dev/null 2>&1 || PYTHONPYCACHEPREFIX=/tmp/pyc python -m compileall -q /app
+	PYTHONPYCACHEPREFIX="$(mktemp -d)" python -m compileall -q /app
 	echo "selfcheck ok"
 	exit 0
 fi
