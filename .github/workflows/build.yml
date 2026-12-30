@@ -35,7 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        client: [js, go, python]
+        client: [js, go, python, java]
     env:
       IMAGE: ghcr.io/blackbirdworks/ofrep-providers/${{ matrix.client }}
       VERSION: ${{ inputs.version }}

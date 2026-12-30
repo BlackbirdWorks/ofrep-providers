@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.19
-# jars and class files are the same on every platform: they are fetched and compiled once, on the build platform
+# jars are the same on every platform: they are fetched and compiled once, on the build platform
 FROM --platform=$BUILDPLATFORM maven:3.9-eclipse-temurin-21@sha256:99e61abcff91a9b1333463bd8451fb18495d6eba9250ac66a338b518f8278320 AS build
 WORKDIR /app
 COPY pom.xml maven-settings.xml ./
@@ -13,14 +13,12 @@ RUN --mount=type=secret,id=ca --mount=type=secret,id=maven \
       keytool -importcert -noprompt -keystore /tmp/cacerts -storepass changeit -alias extra -file /run/secrets/ca; \
       export MAVEN_OPTS="-Djavax.net.ssl.trustStore=/tmp/cacerts"; \
     fi; \
-    # the tests run here without a relay and fail: that fetches everything a real run resolves, the test provider too
-    mvn -B -s "$settings" -Dmaven.repo.local=/app/repository test -Dmaven.test.failure.ignore=true; \
-    rm -rf target/surefire-reports; \
-    cp maven-settings.xml settings.xml
+    mvn -B -s "$settings" package
 
-FROM maven:3.9-eclipse-temurin-21@sha256:99e61abcff91a9b1333463bd8451fb18495d6eba9250ac66a338b518f8278320
-COPY --from=build /app /app
-COPY --chmod=0755 run.sh /app/run.sh
+FROM eclipse-temurin:21-jre-alpine@sha256:5d7689f47d670aca766b9503a70bccc2d73b4eb9221ae8f714ae958313c4ce70
+COPY --from=build /app/target/dependency/ /app/lib/
+COPY --from=build /app/target/ofrep-java-driver-1.0-SNAPSHOT.jar /app/driver.jar
 USER 10001:10001
-WORKDIR /app
-ENTRYPOINT ["/app/run.sh"]
+EXPOSE 8080
+HEALTHCHECK --interval=5s --start-period=60s CMD wget -q -O /dev/null "http://127.0.0.1:${PORT:-8080}/v1/health"
+ENTRYPOINT ["java", "-cp", "/app/driver.jar:/app/lib/*", "driver.Driver"]

@@ -93,3 +93,6 @@ Shuts the instance down: `204`.
 | `go` | `goff` | `go-sdk-contrib/providers/go-feature-flag`, remote | `cache` (`disabled`), `timeoutMs`, `disableDataCollection`, `dataFlushIntervalMs` |
 | `go` | `goff-inprocess` | the same, in process | `pollIntervalMs`, `timeoutMs`, `disableDataCollection`, `dataFlushIntervalMs` |
 | `python` | `ofrep` | `openfeature-provider-ofrep` | `timeoutMs` |
+| `java` | `ofrep` | `dev.openfeature.contrib.providers:ofrep` | `timeoutMs` |
+| `java` | `goff` | `dev.openfeature.contrib.providers:go-feature-flag`, remote | `timeoutMs`, `disableDataCollection`, `dataFlushIntervalMs` |
+| `java` | `goff-inprocess` | the same, in process | those of `goff` and `pollIntervalMs` |
