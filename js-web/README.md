@@ -1,8 +1,12 @@
 # js-web
 
-The OFREP web provider for JavaScript (`ofrep` suite, the scenarios in bulk). Moved from semaffore
-`provider_tests/ofrep-js-web` and `js/harness.js` (ports of semaphore's). Results: `ofrep.json` (jest).
+The OFREP web provider for JavaScript. Moved from semaffore `provider_tests/ofrep-js-web` and `js/harness.js` (ports of
+semaphore's). Results: `<suite>.json` (jest).
 
-Not moved: the sequences of `sequences.json`, the context change tests and the event stream test. They publish to the
-relay's store and start relays with their own settings, which the contract (a running relay) does not offer. They stay
-in the relay repositories.
+| Suite | What | Needs |
+| --- | --- | --- |
+| `ofrep` (default) | the scenarios in bulk | `RELAY_URL`, `RELAY_API_KEY` |
+| `sequences` | the sequences of `sequences.json`, context change, `eventStreams` | `RELAY_CONTROL_URL` ([control API](../docs/control.md)) |
+
+Sequences with `connect` or `event` steps are left out: the change stream is the provider's own, and `eventStreams`
+tests it. The steps a provider cannot send are listed in `sequences.test.js`.

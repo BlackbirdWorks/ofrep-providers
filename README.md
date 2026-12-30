@@ -10,10 +10,11 @@ Every image follows the same contract.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `RELAY_URL` | required | Base URL of the relay under test, without a trailing slash. |
+| `RELAY_URL` | required, except by control suites | Base URL of the relay under test, without a trailing slash. |
 | `RELAY_API_KEY` | required by the `ofrep` suite | API key of the flag set that serves the OFREP scenario flags. |
 | `RELAY_FLAGS_API_KEY` | required by the `goff` suite | API key of the flag set that serves the flags of the GO Feature Flag provider suites. |
-| `SUITES` | every suite of the image | Space separated: `ofrep`, `goff`. |
+| `SUITES` | every suite of the image | Space separated: `ofrep`, `goff`. Suites that need the control API are off by default. |
+| `RELAY_CONTROL_URL` | required by control suites | The control service of the relay repository's test harness; see [Control suites](#control-suites). |
 | `RELAY_SEGMENTS_API_KEY` | required by the `segments` suite | Only the `go` image has this suite, off by default; see `go/README.md`. |
 | `SCENARIOS_DIR` | `/scenarios` | Scenarios and expected answers (`scenarios.json`, `provider-answers.json`), mounted read-only by the caller. Read by the `ofrep` suite. |
 | `RESULTS_DIR` | `/results` | The result files are written here. It must be writable by user 10001. |
@@ -31,6 +32,34 @@ and the flags stay in the repository of each relay.
 - In-process evaluation on (`GET`/`POST /v1/flag/configuration`), context enrichment `environment: integration-test`,
   and no relay-specific response metadata (`disableSemaphoreMetadata: true`).
 
+## Control suites
+
+Suites that change or watch the relay while they run use the control API of [docs/control.md](docs/control.md):
+plain JSON over HTTP, served by the test harness of the relay repository. The harness starts the store, the relays and
+the client image on one network. Every operation is idempotent and answers once its effect is visible.
+
+| Operation | Effect |
+| --- | --- |
+| `GET /v1/health` | the harness is ready |
+| `PUT /v1/store` | replace the flag sets (keys, flags, segments) |
+| `PUT /v1/relays` | replace the running relays: following the store or held back, with or without a change stream |
+| `GET /v1/relays/{name}/streams` | wait until a number of change streams is registered |
+| `GET /v1/exporter/events` | wait for exported tracking or evaluation events |
+
+| Image | Suite | Operations |
+| --- | --- | --- |
+| `js-web` | `sequences`: the sequences of `sequences.json`, context change, `eventStreams` | all but the exporter events |
+
+`control-stub` is an image with a reference of the request and response shapes and a fake relay, used to check the
+suites' control client in this repository. It is not a relay.
+
+```sh
+docker run --rm --network relay-test \
+  -e SUITES=sequences -e RELAY_CONTROL_URL=http://harness:8080 \
+  -v "$PWD/provider_tests/ofrep-scenarios:/scenarios:ro" -v "$PWD/results:/results" \
+  ghcr.io/blackbirdworks/ofrep-providers/js-web:main
+```
+
 ## Images
 
 `ghcr.io/blackbirdworks/ofrep-providers/<folder>`, `linux/amd64` and `linux/arm64`. Releases are tagged `vX.Y.Z`,
@@ -40,7 +69,8 @@ and the flags stay in the repository of each relay.
 |---|---|---|---|
 | `go` | OFREP and GO Feature Flag providers for Go | `ofrep`, `goff`, `segments` | `go test -json` per suite |
 | `js-server` | OFREP server provider for JavaScript | `ofrep` | jest JSON |
-| `js-web` | OFREP web provider for JavaScript (scenarios only) | `ofrep` | jest JSON |
+| `js-web` | OFREP web provider for JavaScript | `ofrep`, `sequences` (control) | jest JSON |
+| `control-stub` | none: reference of the control API | none | none |
 | `js-goff` | GO Feature Flag provider for JavaScript | `goff` | jest JSON |
 | `python` | OFREP provider for Python | `ofrep` | JUnit XML |
 | `java` | OFREP and GO Feature Flag providers for Java | `ofrep`, `goff` | JUnit XML, one folder per suite |

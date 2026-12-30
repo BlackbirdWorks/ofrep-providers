@@ -83,11 +83,59 @@ function defaultFor(type, scenario) {
   }
 }
 
+
+// waitUntil runs check until it returns without throwing: what it waits for is a poll of the provider.
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+async function waitUntil(check, timeoutMs = 15000) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    try {
+      return await check();
+    } catch (err) {
+      if (err.fatal || Date.now() > deadline) {
+        throw err;
+      }
+    }
+    await sleep(50);
+  }
+}
+
+const SEQUENCE_FIELDS = ['name', 'source', 'basis', 'relays', 'store', 'steps'];
+const STEP_FIELDS = {
+  publish: ['do', 'store'],
+  request: ['do', 'relay', 'key', 'context', 'single', 'ifNoneMatch', 'query', 'save', 'eventually', 'expect'],
+  connect: ['do', 'relay', 'key', 'stream'],
+  event: ['do', 'stream', 'save'],
+};
+const EXPECT_FIELDS = [
+  'status', 'etag', 'emptyBody', 'values', 'absent', 'noValue', 'reasons', 'errorCode', 'eventStreams', 'metadata',
+  'flagMetadata',
+];
+
+// checkedSequences is the content of sequences.json, with every sequence, step and expectation field known.
+function checkedSequences() {
+  const file = readJSON('sequences.json');
+  file.sequences.forEach((seq) => {
+    assertKnown(seq, SEQUENCE_FIELDS, `sequence ${seq.name}`);
+    seq.steps.forEach((step, idx) => {
+      const where = `sequence ${seq.name}, step ${idx}`;
+      if (!STEP_FIELDS[step.do]) {
+        throw new Error(`${where}: unknown step ${step.do}`);
+      }
+      assertKnown(step, STEP_FIELDS[step.do], where);
+      assertKnown(step.expect || {}, EXPECT_FIELDS, `${where}, expect`);
+    });
+  });
+  return file;
+}
+
 module.exports = {
   API_KEY,
   checkedScenarios,
+  checkedSequences,
   defaultFor,
   expectedDetails,
   scenarioType,
   startFixtureRelay,
+  waitUntil,
 };

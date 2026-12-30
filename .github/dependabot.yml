@@ -6,7 +6,7 @@ updates:
     groups:
       actions: {patterns: ["*"]}
   - package-ecosystem: docker
-    directories: ["/go", "/python", "/js-server", "/js-web", "/js-goff", "/java", "/dotnet", "/dotnet-goff", "/dotnet-inprocess"]
+    directories: ["/go", "/python", "/js-server", "/js-web", "/js-goff", "/java", "/dotnet", "/dotnet-goff", "/dotnet-inprocess", "/control-stub"]
     schedule: {interval: weekly}
     groups:
       images: {patterns: ["*"]}

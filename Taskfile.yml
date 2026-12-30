@@ -1,7 +1,7 @@
 version: "3"
 
 vars:
-  CLIENTS: go python js-server js-web js-goff java dotnet dotnet-goff dotnet-inprocess
+  CLIENTS: go python js-server js-web js-goff java dotnet dotnet-goff dotnet-inprocess control-stub
 
 tasks:
   build:
