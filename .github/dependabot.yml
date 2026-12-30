@@ -6,7 +6,7 @@ updates:
     groups:
       actions: {patterns: ["*"]}
   - package-ecosystem: docker
-    directories: ["/go", "/python", "/js-server", "/js-web", "/js-goff", "/java", "/dotnet", "/dotnet-goff", "/dotnet-inprocess", "/control-stub"]
+    directories: ["/go", "/python", "/js", "/java", "/dotnet"]
     schedule: {interval: weekly}
     groups:
       images: {patterns: ["*"]}
@@ -21,7 +21,7 @@ updates:
     groups:
       python: {patterns: ["*"]}
   - package-ecosystem: npm
-    directories: ["/js-server", "/js-web", "/js-goff"]
+    directory: /js
     schedule: {interval: weekly}
     groups:
       javascript: {patterns: ["*"]}
@@ -31,7 +31,7 @@ updates:
     groups:
       java: {patterns: ["*"]}
   - package-ecosystem: nuget
-    directories: ["/dotnet", "/dotnet-goff", "/dotnet-inprocess"]
+    directory: /dotnet
     schedule: {interval: weekly}
     groups:
       dotnet: {patterns: ["*"]}

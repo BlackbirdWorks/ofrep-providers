@@ -1,98 +1,72 @@
 # ofrep-providers
 
-Test images of OpenFeature provider clients, run by [semaphore](https://github.com/BlackbirdWorks/semaphore) and
-[semaffore](https://github.com/BlackbirdWorks/semaffore) against their own relay. One folder per provider client;
-each builds one image with every dependency baked in, so a run needs no package registry.
+Driver images of OpenFeature provider clients, used by [semaphore](https://github.com/BlackbirdWorks/semaphore) and
+[semaffore](https://github.com/BlackbirdWorks/semaffore) to test their relay with real SDKs.
+
+A driver is a long-running container that holds real provider SDK instances and answers requests over HTTP. The images
+hold **no tests and no expected answers**. A relay test starts the relay and its stores, starts every image at once,
+changes the flag data itself and asks each driver what its SDK answers. Test rows are client x feature tables in the
+language of the relay.
 
 ## The contract
 
-Every image follows the same contract.
+[docs/driver.md](docs/driver.md), version `/v1`. The container listens on `PORT` (default 8080); everything else comes
+with each client instance.
 
-| Variable | Default | Meaning |
-|---|---|---|
-| `RELAY_URL` | required, except by control suites | Base URL of the relay under test, without a trailing slash. |
-| `RELAY_API_KEY` | required by the `ofrep` suite | API key of the flag set that serves the OFREP scenario flags. |
-| `RELAY_FLAGS_API_KEY` | required by the `goff` suite | API key of the flag set that serves the flags of the GO Feature Flag provider suites. |
-| `SUITES` | every suite of the image | Space separated: `ofrep`, `goff`. Suites that need the control API are off by default. |
-| `RELAY_CONTROL_URL` | required by control suites | The control service of the relay repository's test harness; see [Control suites](#control-suites). |
-| `RELAY_SEGMENTS_API_KEY` | required by the `segments` suite | Only the `go` image has this suite, off by default; see `go/README.md`. |
-| `SCENARIOS_DIR` | `/scenarios` | Scenarios and expected answers (`scenarios.json`, `provider-answers.json`), mounted read-only by the caller. Read by the `ofrep` suite. |
-| `RESULTS_DIR` | `/results` | The result files are written here. It must be writable by user 10001. |
-
-Exit code 0 means that every test passed. The argument `selfcheck` checks the image itself (toolchain and compiled
-tests) without a relay.
-
-The images hold no relay logic: what two relays answer differently belongs into the mounted scenarios. The scenarios
-and the flags stay in the repository of each relay.
-
-### What the relay must serve
-
-- A flag set with the scenario flags (`flags.yaml` of the scenarios) under `RELAY_API_KEY`.
-- A flag set with the flags of the GO Feature Flag suites under `RELAY_FLAGS_API_KEY`. The two keys must differ.
-- In-process evaluation on (`GET`/`POST /v1/flag/configuration`), context enrichment `environment: integration-test`,
-  and no relay-specific response metadata (`disableSemaphoreMetadata: true`).
-
-## Control suites
-
-Suites that change or watch the relay while they run use the control API of [docs/control.md](docs/control.md):
-plain JSON over HTTP, served by the test harness of the relay repository. The harness starts the store, the relays and
-the client image on one network. Every operation is idempotent and answers once its effect is visible.
-
-| Operation | Effect |
+| Request | Effect |
 | --- | --- |
-| `GET /v1/health` | the harness is ready |
-| `PUT /v1/store` | replace the flag sets (keys, flags, segments) |
-| `PUT /v1/relays` | replace the running relays: following the store or held back, with or without a change stream |
-| `GET /v1/relays/{name}/streams` | wait until a number of change streams is registered |
-| `GET /v1/exporter/events` | wait for exported tracking or evaluation events |
-
-| Image | Suite | Operations |
-| --- | --- | --- |
-| `js-web` | `sequences`: the sequences of `sequences.json`, context change, `eventStreams` | all but the exporter events |
-
-`control-stub` is an image with a reference of the request and response shapes and a fake relay, used to check the
-suites' control client in this repository. It is not a relay.
+| `GET /v1/health` | driver name, kinds and real SDK versions |
+| `PUT /v1/clients/{id}` | create an SDK instance (`kind`, `relayUrl`, `apiKey`, `context`, `options`); answers when ready |
+| `POST /v1/clients/{id}/evaluate` | the SDK's evaluation details |
+| `PUT /v1/clients/{id}/context` | change the static context (web SDKs) |
+| `GET /v1/clients/{id}/events?after=&waitMs=` | provider events, long poll |
+| `DELETE /v1/clients/{id}` | shut the instance down |
 
 ```sh
-docker run --rm --network relay-test \
-  -e SUITES=sequences -e RELAY_CONTROL_URL=http://harness:8080 \
-  -v "$PWD/provider_tests/ofrep-scenarios:/scenarios:ro" -v "$PWD/results:/results" \
-  ghcr.io/blackbirdworks/ofrep-providers/js-web:main
+docker run --rm -p 8080:8080 ghcr.io/blackbirdworks/ofrep-providers/go:main
+curl -s localhost:8080/v1/health
 ```
+
+## One row in a relay test
+
+The driver must reach the relay at `relayUrl` (one Docker network, or the host network).
+
+Go:
+
+```go
+call(t, "PUT", driver+"/v1/clients/row-1", ClientConfig{Kind: "ofrep", RelayURL: relay, APIKey: key}, nil)
+store.Publish(t, key, "new-banner", true)
+var got Details
+call(t, "POST", driver+"/v1/clients/row-1/evaluate", Evaluation{
+    FlagKey: "new-banner", Type: "boolean", Default: false, Context: map[string]any{"targetingKey": "alice"},
+}, &got)
+require.Equal(t, true, got.Value)
+```
+
+Rust:
+
+```rust
+let client = format!("{driver}/v1/clients/row-1");
+http.put(&client).json(&ClientConfig { kind: "ofrep", relay_url: &relay, api_key: &key })
+    .send().await?.error_for_status()?;
+store.publish(&key, "new-banner", true).await?;
+let got: Details = http.post(format!("{client}/evaluate"))
+    .json(&Evaluation { flag_key: "new-banner", kind: "boolean", default: json!(false),
+                        context: json!({"targetingKey": "alice"}) })
+    .send().await?.json().await?;
+assert_eq!(got.value, json!(true));
+```
+
+To wait for a change, long-poll the events (`?after=<last>&waitMs=10000`) instead of sleeping.
 
 ## Images
 
-`ghcr.io/blackbirdworks/ofrep-providers/<folder>`, `linux/amd64` and `linux/arm64`. Releases are tagged `vX.Y.Z`,
-`vX.Y` and `latest` (see [Versions](#versions)); builds of the default branch are tagged `main` and the short commit sha.
+`ghcr.io/blackbirdworks/ofrep-providers/<folder>`, `linux/amd64` and `linux/arm64`, one for each language. Releases are
+tagged `vX.Y.Z`, `vX.Y` and `latest`; builds of the default branch are tagged `main` and the short commit sha. The kinds
+and options of each are listed in [docs/driver.md](docs/driver.md#images-and-kinds).
 
-| Folder | Client | Suites | Results |
-|---|---|---|---|
-| `go` | OFREP and GO Feature Flag providers for Go | `ofrep`, `goff`, `segments` | `go test -json` per suite |
-| `js-server` | OFREP server provider for JavaScript | `ofrep` | jest JSON |
-| `js-web` | OFREP web provider for JavaScript | `ofrep`, `sequences` (control) | jest JSON |
-| `control-stub` | none: reference of the control API | none | none |
-| `js-goff` | GO Feature Flag provider for JavaScript | `goff` | jest JSON |
-| `python` | OFREP provider for Python | `ofrep` | JUnit XML |
-| `java` | OFREP and GO Feature Flag providers for Java | `ofrep`, `goff` | JUnit XML, one folder per suite |
-| `dotnet` | OFREP provider for .NET | `ofrep` | JUnit XML |
-| `dotnet-goff` | GO Feature Flag provider for .NET, remote | `goff` | JUnit XML |
-| `dotnet-inprocess` | GO Feature Flag provider for .NET, in process and remote | `goff` | JUnit XML |
-
-Locally: `task build`, `task build:go`, `task selfcheck`.
-
-## Use
-
-```sh
-docker run --rm --network host \
-  -e RELAY_URL=http://127.0.0.1:1031 \
-  -e RELAY_API_KEY -e RELAY_FLAGS_API_KEY \
-  -v "$PWD/provider_tests/ofrep-scenarios:/scenarios:ro" \
-  -v "$PWD/results:/results" \
-  ghcr.io/blackbirdworks/ofrep-providers/go:main
-```
-
-`results/` must be writable by user 10001 (`mkdir -p results && chmod 0777 results`), or run with
-`--user "$(id -u)"`.
+Locally: `task build`, `task build:go`, `task selfcheck`. The self-check (`selfcheck/selfcheck.py`) drives an image
+through the contract against a tiny fake relay; CI runs it for every image.
 
 ## Versions
 
@@ -119,9 +93,9 @@ A relay repository pins the images in a compose file, by version and digest (cop
 # provider_tests/images/compose.yaml
 services:
   go:
-    image: ghcr.io/blackbirdworks/ofrep-providers/go:v0.1.0@sha256:<digest>
-  python:
-    image: ghcr.io/blackbirdworks/ofrep-providers/python:v0.1.0@sha256:<digest>
+    image: ghcr.io/blackbirdworks/ofrep-providers/go:v0.2.0@sha256:<digest>
+  js:
+    image: ghcr.io/blackbirdworks/ofrep-providers/js:v0.2.0@sha256:<digest>
 ```
 
 Dependabot then proposes one pull request per release, with every image in it:
@@ -163,6 +137,8 @@ docker build --build-arg HTTPS_PROXY --secret id=ca,src=/path/to/ca.pem go
 
 ## Adding a client
 
-1. A folder with the test code, its lock file, a `Dockerfile` (base images pinned by digest, dependencies installed at
-   build time, user 10001) and a `run.sh` entry point that follows the contract, `selfcheck` included.
-2. Add the folder to the matrix of `.github/workflows/build.yml`, to `Taskfile.yml` and to `.github/dependabot.yml`.
+1. A folder with the driver (the whole contract of `docs/driver.md`, with the HTTP server of the language), its lock
+   file and a `Dockerfile` (base images pinned by digest, dependencies installed at build time, user 10001, a
+   `HEALTHCHECK` on `/v1/health`).
+2. Add the folder to the matrix of `.github/workflows/build.yml`, to `Taskfile.yml`, to `.github/dependabot.yml` and to
+   the table of `docs/driver.md`.

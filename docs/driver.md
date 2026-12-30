@@ -1,0 +1,91 @@
+# Driver contract, `/v1`
+
+An image of this repository is a **driver**: a long-running container that holds real provider SDK instances and
+answers requests over HTTP. It holds no tests and no expected answers. Those live in the relay repository, which starts
+the relay and its stores, starts every image at once, changes the flag data itself and asks each driver what its SDK
+answers.
+
+## Container
+
+- Listens on `PORT` (default `8080`). Nothing else is configured at start: everything comes with each client instance,
+  so one container serves many flag sets and test rows in parallel.
+- Runs as user 10001 and has a `HEALTHCHECK` on `/v1/health`.
+- Requests and answers are JSON. An unknown field, an unknown kind, an option or operation that the kind does not have,
+  and a body that does not parse are answered with `400` and `{"error":{"code":"BAD_REQUEST","message":"..."}}`.
+  An unknown client id is `404` with code `NOT_FOUND`.
+
+## `GET /v1/health`
+
+```json
+{"driver":"js","providers":[{"kind":"ofrep-web","sdk":"@openfeature/ofrep-web-provider","version":"0.4.3"}]}
+```
+
+One entry for each kind of the image. The versions are read from the package metadata at run time. A released image
+carries the same list in the label `io.github.blackbirdworks.ofrep-providers.providers`.
+
+## `PUT /v1/clients/{id}`
+
+Creates one SDK and provider instance, or replaces the one with this id.
+
+```json
+{
+  "kind": "ofrep",
+  "relayUrl": "http://relay:1031",
+  "apiKey": "key-of-the-flag-set",
+  "context": {"targetingKey": "alice"},
+  "options": {"pollIntervalMs": 1000, "stream": false, "cache": "disabled", "timeoutMs": 5000,
+              "disableDataCollection": true, "dataFlushIntervalMs": 1000}
+}
+```
+
+- `context` is the static context of a web SDK; other kinds refuse it.
+- `options` only holds what the SDK of the kind really has (see [Images](#images-and-kinds)).
+- It answers once the provider reports ready: `200` `{"id":"...","ready":true}`.
+- A provider that cannot get ready: `422` with the SDK's own error:
+  `{"error":{"code":"PROVIDER_FATAL","message":"...","class":"ProviderFatalError"}}`. No instance is kept.
+
+Some SDKs do not call the relay when they start, so they get ready with a refused key. The error then shows on the
+first evaluation (`errorCode` in the answer).
+
+## `POST /v1/clients/{id}/evaluate`
+
+```json
+{"flagKey": "new-banner", "type": "boolean", "default": false, "context": {"targetingKey": "alice"}}
+```
+
+`type` is `boolean`, `string`, `integer`, `float` or `object`. A web SDK refuses `context` (it has the static one).
+The answer is the SDK's evaluation details, without interpretation. Fields the SDK leaves empty are left out.
+
+```json
+{"value": true, "variant": "on", "reason": "TARGETING_MATCH", "errorCode": "", "errorMessage": "", "flagMetadata": {}}
+```
+
+## `PUT /v1/clients/{id}/context`
+
+Web SDKs only. Body `{"context": {...}}`. Answers `200` when the SDK has finished its context change, or `422` with its
+error.
+
+## `GET /v1/clients/{id}/events?after=<n>&waitMs=<ms>`
+
+The provider events of the instance, numbered from 1. When there is none after `after`, the request waits up to
+`waitMs` (at most 60000) for one, so a test waits for a change without sleeping.
+
+```json
+{"events": [{"n": 2, "type": "configurationChanged", "flagsChanged": ["new-banner"]}], "last": 2}
+```
+
+`type` is `ready`, `configurationChanged`, `error` or `stale`; `message` and `errorCode` are set when the SDK gives
+them. What `flagsChanged` holds is what the SDK reports; some SDKs report no keys, some no events at all.
+
+## `DELETE /v1/clients/{id}`
+
+Shuts the instance down: `204`.
+
+## Images and kinds
+
+| Image | Kind | Provider | Options |
+|---|---|---|---|
+| `js` | `ofrep-web` | `@openfeature/ofrep-web-provider` (web SDK) | `pollIntervalMs`, `stream`, `cache`, `timeoutMs` |
+| `js` | `ofrep-server` | `@openfeature/ofrep-provider` (server SDK) | `timeoutMs` |
+| `js` | `goff` | `@openfeature/go-feature-flag-provider`, remote | `timeoutMs`, `disableDataCollection`, `dataFlushIntervalMs` |
+| `js` | `goff-inprocess` | the same, in process | those of `goff` and `pollIntervalMs` |

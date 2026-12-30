@@ -35,7 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        client: [go, python, js-server, js-web, js-goff, java, dotnet, dotnet-goff, dotnet-inprocess, control-stub]
+        client: [js]
     env:
       IMAGE: ghcr.io/blackbirdworks/ofrep-providers/${{ matrix.client }}
       VERSION: ${{ inputs.version }}
@@ -56,17 +56,13 @@ jobs:
           load: true
           tags: selfcheck:${{ matrix.client }}
           cache-from: type=gha,scope=${{ matrix.client }}
-      - name: Self-check the image without a network
-        run: docker run --rm --network none "selfcheck:${{ matrix.client }}" selfcheck
-      - name: Check the control client against the stub, without outside access
-        if: matrix.client == 'js-web'
+      - name: Self-check the driver contract against the fake relay
+        id: check
+        env:
+          CLIENT: ${{ matrix.client }}
         run: |
-          docker build -q -t selfcheck:control-stub control-stub
-          docker network create --internal control
-          docker run -d --name control --network control -e PUBLIC_URL=http://control:8080 selfcheck:control-stub
-          docker run --rm --network control -e RELAY_CONTROL_URL=http://control:8080 selfcheck:js-web selfcheck
-          docker rm -f control
-          docker network rm control
+          python3 selfcheck/selfcheck.py "selfcheck:$CLIENT" --providers-out providers.json
+          echo "providers=$(cat providers.json)" >> "$GITHUB_OUTPUT"
       - name: Log in to the registry
         if: env.PUSH == 'true'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -92,7 +88,9 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: ${{ env.PUSH == 'true' }}
           tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          labels: |
+            ${{ steps.meta.outputs.labels }}
+            io.github.blackbirdworks.ofrep-providers.providers=${{ steps.check.outputs.providers }}
           provenance: mode=max
           sbom: true
           cache-from: type=gha,scope=${{ matrix.client }}
