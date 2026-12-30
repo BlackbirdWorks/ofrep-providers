@@ -99,6 +99,8 @@ jobs:
             image=${ref%%:*}
             docker buildx imagetools create -t "$image:${VERSION%.*}" -t "$image:latest" "$image@${ref##*@}"
           done
+      # GitHub refuses GITHUB_TOKEN a tag on a commit whose workflow files differ from those of the default branch
+      # (403): a push that changes a workflow while a release runs fails this step. Run the release again then.
       - name: Create the annotated tag
         run: |
           object=$(gh api "repos/$GITHUB_REPOSITORY/git/tags" -f tag="$VERSION" -f message="Release $VERSION" \

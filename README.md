@@ -108,6 +108,9 @@ gh workflow run release.yml --ref main -f bump=minor -f dry_run=false
 It pushes every image with provenance and SBOM attestations, creates the tag `vX.Y.Z` and a GitHub release whose notes
 list every image as `name:vX.Y.Z@sha256:<digest>`.
 
+Do not push a change of a workflow file while a release runs: GitHub then refuses the workflow the tag, and the release
+has to run again (it computes the same version, since no tag was made).
+
 ### Pinning in a relay repository
 
 A relay repository pins the images in a compose file, by version and digest (copied from the release notes):
