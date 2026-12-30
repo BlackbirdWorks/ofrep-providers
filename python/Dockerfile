@@ -7,7 +7,8 @@ COPY requirements.txt ./
 RUN --mount=type=secret,id=ca \
     if [ -f /run/secrets/ca ]; then export PIP_CERT=/run/secrets/ca; fi; \
     pip install --no-cache-dir --require-hashes --no-deps -r requirements.txt
-COPY pytest.ini *.py ./
-COPY --chmod=0755 run.sh ./
+COPY driver.py ./
 USER 10001:10001
-ENTRYPOINT ["/app/run.sh"]
+EXPOSE 8080
+HEALTHCHECK --interval=5s --start-period=60s CMD ["python", "-c", "import os,urllib.request;urllib.request.urlopen('http://127.0.0.1:'+(os.environ.get('PORT') or '8080')+'/v1/health',timeout=5)"]
+ENTRYPOINT ["python", "/app/driver.py"]

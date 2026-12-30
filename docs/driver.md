@@ -92,3 +92,4 @@ Shuts the instance down: `204`.
 | `go` | `ofrep` | `go-sdk-contrib/providers/ofrep` | `timeoutMs` |
 | `go` | `goff` | `go-sdk-contrib/providers/go-feature-flag`, remote | `cache` (`disabled`), `timeoutMs`, `disableDataCollection`, `dataFlushIntervalMs` |
 | `go` | `goff-inprocess` | the same, in process | `pollIntervalMs`, `timeoutMs`, `disableDataCollection`, `dataFlushIntervalMs` |
+| `python` | `ofrep` | `openfeature-provider-ofrep` | `timeoutMs` |
