@@ -6,7 +6,6 @@ require (
 	github.com/open-feature/go-sdk v1.20.1
 	github.com/open-feature/go-sdk-contrib/providers/go-feature-flag v1.3.0
 	github.com/open-feature/go-sdk-contrib/providers/ofrep v0.1.7
-	github.com/stretchr/testify v1.12.1
 )
 
 require (
