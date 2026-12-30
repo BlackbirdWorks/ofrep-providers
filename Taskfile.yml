@@ -1,0 +1,25 @@
+version: "3"
+
+vars:
+  CLIENTS: go python js-server js-web js-goff java dotnet dotnet-goff dotnet-inprocess
+
+tasks:
+  build:
+    desc: Build every image
+    cmds:
+      - for: { var: CLIENTS }
+        task: "build:{{.ITEM}}"
+
+  "build:*":
+    desc: Build one image (task build:go)
+    vars:
+      CLIENT: '{{index .MATCH 0}}'
+    cmds:
+      - docker build -t ofrep-providers/{{.CLIENT}}:local {{.CLIENT}}
+
+  selfcheck:
+    desc: Build every image and check it without a network
+    cmds:
+      - task: build
+      - for: { var: CLIENTS }
+        cmd: docker run --rm --network none ofrep-providers/{{.ITEM}}:local selfcheck

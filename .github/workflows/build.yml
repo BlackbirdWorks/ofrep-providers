@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        client: [go, python, js-server, js-web, js-goff, java]
+        client: [go, python, js-server, js-web, js-goff, java, dotnet, dotnet-goff, dotnet-inprocess]
     env:
       IMAGE: ghcr.io/blackbirdworks/ofrep-providers/${{ matrix.client }}
       PUSH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}

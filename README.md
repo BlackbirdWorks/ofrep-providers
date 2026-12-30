@@ -14,6 +14,7 @@ Every image follows the same contract.
 | `RELAY_API_KEY` | required by the `ofrep` suite | API key of the flag set that serves the OFREP scenario flags. |
 | `RELAY_FLAGS_API_KEY` | required by the `goff` suite | API key of the flag set that serves the flags of the GO Feature Flag provider suites. |
 | `SUITES` | every suite of the image | Space separated: `ofrep`, `goff`. |
+| `RELAY_SEGMENTS_API_KEY` | required by the `segments` suite | Only the `go` image has this suite, off by default; see `go/README.md`. |
 | `SCENARIOS_DIR` | `/scenarios` | Scenarios and expected answers (`scenarios.json`, `provider-answers.json`), mounted read-only by the caller. Read by the `ofrep` suite. |
 | `RESULTS_DIR` | `/results` | The result files are written here. It must be writable by user 10001. |
 
@@ -29,6 +30,25 @@ and the flags stay in the repository of each relay.
 - A flag set with the flags of the GO Feature Flag suites under `RELAY_FLAGS_API_KEY`. The two keys must differ.
 - In-process evaluation on (`GET`/`POST /v1/flag/configuration`), context enrichment `environment: integration-test`,
   and no relay-specific response metadata (`disableSemaphoreMetadata: true`).
+
+## Images
+
+`ghcr.io/blackbirdworks/ofrep-providers/<folder>`, `linux/amd64` and `linux/arm64`, tagged `main` and the short commit
+sha.
+
+| Folder | Client | Suites | Results |
+|---|---|---|---|
+| `go` | OFREP and GO Feature Flag providers for Go | `ofrep`, `goff`, `segments` | `go test -json` per suite |
+| `js-server` | OFREP server provider for JavaScript | `ofrep` | jest JSON |
+| `js-web` | OFREP web provider for JavaScript (scenarios only) | `ofrep` | jest JSON |
+| `js-goff` | GO Feature Flag provider for JavaScript | `goff` | jest JSON |
+| `python` | OFREP provider for Python | `ofrep` | JUnit XML |
+| `java` | OFREP and GO Feature Flag providers for Java | `ofrep`, `goff` | JUnit XML, one folder per suite |
+| `dotnet` | OFREP provider for .NET | `ofrep` | JUnit XML |
+| `dotnet-goff` | GO Feature Flag provider for .NET, remote | `goff` | JUnit XML |
+| `dotnet-inprocess` | GO Feature Flag provider for .NET, in process and remote | `goff` | JUnit XML |
+
+Locally: `task build`, `task build:go`, `task selfcheck`.
 
 ## Use
 

@@ -1,0 +1,37 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: weekly}
+    groups:
+      actions: {patterns: ["*"]}
+  - package-ecosystem: docker
+    directories: ["/go", "/python", "/js-server", "/js-web", "/js-goff", "/java", "/dotnet", "/dotnet-goff", "/dotnet-inprocess"]
+    schedule: {interval: weekly}
+    groups:
+      images: {patterns: ["*"]}
+  - package-ecosystem: gomod
+    directory: /go
+    schedule: {interval: weekly}
+    groups:
+      go: {patterns: ["*"]}
+  - package-ecosystem: pip
+    directory: /python
+    schedule: {interval: weekly}
+    groups:
+      python: {patterns: ["*"]}
+  - package-ecosystem: npm
+    directories: ["/js-server", "/js-web", "/js-goff"]
+    schedule: {interval: weekly}
+    groups:
+      javascript: {patterns: ["*"]}
+  - package-ecosystem: maven
+    directory: /java
+    schedule: {interval: weekly}
+    groups:
+      java: {patterns: ["*"]}
+  - package-ecosystem: nuget
+    directories: ["/dotnet", "/dotnet-goff", "/dotnet-inprocess"]
+    schedule: {interval: weekly}
+    groups:
+      dotnet: {patterns: ["*"]}
