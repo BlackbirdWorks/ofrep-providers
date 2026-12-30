@@ -50,11 +50,13 @@ Replaces the relays of the run: the earlier ones are stopped, these are started 
 them all.
 
 ```json
-{"relays": [{"name": "a", "follow": true, "stream": true}, {"name": "b", "follow": false}]}
+{"relays": [{"name": "a", "follow": true, "stream": true, "adminKeys": []}, {"name": "b", "follow": false}]}
 ```
 
 - `follow`: the relay applies later `PUT /v1/store` calls (a poll interval of a second or less). `false` keeps what was
   in the store when it started, for the whole run: a replica that is behind.
+- `adminKeys`, optional: keys of the relay's admin interface. They are not flag set keys; the `flag sets are
+  isolated` sequence sends one to the OFREP API and expects it to be refused.
 - `stream`: the server sent events stream is on and bulk answers hold `eventStreams` with a URL that the client
   container reaches.
 

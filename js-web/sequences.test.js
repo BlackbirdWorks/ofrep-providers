@@ -275,7 +275,7 @@ describe('sequences', () => {
     try {
       await control.publish(sequenceFile.documents, seq.store);
       Object.assign(relays, await control.startRelays(specs.map(([name, opts]) => (
-        { name, follow: opts.poll !== '1h', stream: Boolean(opts.stream) }))));
+        { name, follow: opts.poll !== '1h', stream: Boolean(opts.stream), adminKeys: opts.adminKeys || [] }))));
       for (const [idx, step] of seq.steps.entries()) {
         if (step.do === 'request' && isListed(seq.name, idx)) {
           used.add(`${seq.name}|${idx}`);
