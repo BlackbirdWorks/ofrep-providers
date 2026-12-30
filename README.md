@@ -33,8 +33,8 @@ and the flags stay in the repository of each relay.
 
 ## Images
 
-`ghcr.io/blackbirdworks/ofrep-providers/<folder>`, `linux/amd64` and `linux/arm64`, tagged `main` and the short commit
-sha.
+`ghcr.io/blackbirdworks/ofrep-providers/<folder>`, `linux/amd64` and `linux/arm64`. Releases are tagged `vX.Y.Z`,
+`vX.Y` and `latest` (see [Versions](#versions)); builds of the default branch are tagged `main` and the short commit sha.
 
 | Folder | Client | Suites | Results |
 |---|---|---|---|
@@ -63,6 +63,49 @@ docker run --rm --network host \
 
 `results/` must be writable by user 10001 (`mkdir -p results && chmod 0777 results`), or run with
 `--user "$(id -u)"`.
+
+## Versions
+
+All images of a release share one version, so one version bump moves every client.
+
+To release, run the `release` workflow on `main` with `bump` (`patch`, `minor` or `major`). `dry_run` is on by
+default: it computes the version, builds and self-checks every image, and publishes nothing.
+
+```sh
+gh workflow run release.yml --ref main -f bump=minor -f dry_run=false
+```
+
+It pushes every image with provenance and SBOM attestations, creates the tag `vX.Y.Z` and a GitHub release whose notes
+list every image as `name:vX.Y.Z@sha256:<digest>`.
+
+### Pinning in a relay repository
+
+A relay repository pins the images in a compose file, by version and digest (copied from the release notes):
+
+```yaml
+# provider_tests/images/compose.yaml
+services:
+  go:
+    image: ghcr.io/blackbirdworks/ofrep-providers/go:v0.1.0@sha256:<digest>
+  python:
+    image: ghcr.io/blackbirdworks/ofrep-providers/python:v0.1.0@sha256:<digest>
+```
+
+Dependabot then proposes one pull request per release, with every image in it:
+
+```yaml
+# .github/dependabot.yml
+version: 2
+updates:
+  - package-ecosystem: docker-compose
+    directory: /provider_tests/images
+    schedule: {interval: weekly}
+    groups:
+      provider-images:
+        patterns: ["ghcr.io/blackbirdworks/ofrep-providers/*"]
+```
+
+The test harness or script of the relay reads the image references from that file, so the version lives in one place.
 
 ## Behind a proxy or a private mirror
 

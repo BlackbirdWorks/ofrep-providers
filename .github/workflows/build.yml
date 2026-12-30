@@ -4,6 +4,16 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
+    inputs:
+      version:
+        description: Release version (vX.Y.Z). The images are tagged with it instead of the branch and sha.
+        type: string
+        required: true
+      push:
+        description: Push the images. False builds and checks them only.
+        type: boolean
+        required: true
 
 permissions:
   contents: read
@@ -11,6 +21,8 @@ permissions:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# A called run sees the event of its caller, so a release is told apart by the version input.
 
 jobs:
   image:
@@ -26,7 +38,8 @@ jobs:
         client: [go, python, js-server, js-web, js-goff, java, dotnet, dotnet-goff, dotnet-inprocess]
     env:
       IMAGE: ghcr.io/blackbirdworks/ofrep-providers/${{ matrix.client }}
-      PUSH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      VERSION: ${{ inputs.version }}
+      PUSH: ${{ inputs.push || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -58,10 +71,12 @@ jobs:
         with:
           images: ${{ env.IMAGE }}
           tags: |
-            type=ref,event=branch
+            type=ref,event=branch,enable=${{ env.VERSION == '' }}
             type=ref,event=pr
-            type=sha,prefix=,enable={{is_default_branch}}
-      - name: Build both platforms, push on main
+            type=sha,prefix=,enable=${{ env.VERSION == '' && github.ref == 'refs/heads/main' }}
+            type=raw,value=${{ env.VERSION }},enable=${{ env.VERSION != '' }}
+      - name: Build both platforms, push on main or on a release
+        id: push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ${{ matrix.client }}
@@ -73,3 +88,18 @@ jobs:
           sbom: true
           cache-from: type=gha,scope=${{ matrix.client }}
           cache-to: type=gha,mode=max,scope=${{ matrix.client }}
+      - name: Record the pinned reference
+        if: env.VERSION != '' && env.PUSH == 'true'
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+          CLIENT: ${{ matrix.client }}
+        run: |
+          mkdir -p pins
+          printf '%s:%s@%s\n' "$IMAGE" "$VERSION" "$DIGEST" > "pins/$CLIENT"
+      - name: Keep the pinned reference for the release notes
+        if: env.VERSION != '' && env.PUSH == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pin-${{ matrix.client }}
+          path: pins/${{ matrix.client }}
+          if-no-files-found: error
