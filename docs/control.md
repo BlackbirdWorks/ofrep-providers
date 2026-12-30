@@ -74,3 +74,11 @@ registered for events at that relay. When the relay under test has one listener 
 `kind` is `tracking` or `feature` (evaluations). `key` selects the event key (tracking event name, or flag key); `since`
 (unix seconds, optional) drops older events. Answers 200 `{"events": [...]}` with the exported documents as the relay
 wrote them, once at least one matches. No suite of this repository uses it yet; the stub does not implement it.
+
+## Not covered yet
+
+- semaphore's in-process compatibility tests of dynamic segments: they start a relay with its own limits and a stub
+  segment store whose members they set. That needs relay settings and a segment member operation that are not defined
+  here; define them when the test moves.
+- semaphore's streamed sequences run behind a load balancer that sends the change stream to one relay and everything
+  else to a replica. The `sequences` suite does not run sequences with `connect` or `event` steps yet.
