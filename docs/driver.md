@@ -96,3 +96,17 @@ Shuts the instance down: `204`.
 | `java` | `ofrep` | `dev.openfeature.contrib.providers:ofrep` | `timeoutMs` |
 | `java` | `goff` | `dev.openfeature.contrib.providers:go-feature-flag`, remote | `timeoutMs`, `disableDataCollection`, `dataFlushIntervalMs` |
 | `java` | `goff-inprocess` | the same, in process | those of `goff` and `pollIntervalMs` |
+| `dotnet` | `ofrep` | `OpenFeature.Providers.Ofrep` | `timeoutMs` |
+| `dotnet` | `goff` | `OpenFeature.Providers.GOFeatureFlag`, remote | `timeoutMs`, `disableDataCollection`, `dataFlushIntervalMs` |
+| `dotnet` | `goff-inprocess` | the same, in process | those of `goff` and `pollIntervalMs` |
+| `dotnet` | `goff-contrib` | `OpenFeature.Contrib.GOFeatureFlag`, remote only | `timeoutMs` |
+
+## Known SDK limits
+
+- `ofrep` (Go, .NET, Java, Python, JavaScript server) and the `goff-contrib` kind do not call the relay when they start,
+  so a refused key shows on the first evaluation, not on `PUT`. The self-check accepts either.
+- Change events come from the web SDK (`ofrep-web`, when it polls or streams) and from the in-process GO Feature Flag
+  providers. The other kinds report `ready` only.
+- `ofrep-web` in a container has no local storage, so `cache` has nothing to persist between instances.
+- `dotnet`: the error class of a failed start is the .NET exception type. The SDK has no way to list flag metadata, so
+  the driver reads it from the SDK's internal field.

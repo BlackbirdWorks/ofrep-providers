@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Settings of the Maven runs of the provider suites (passed with -s by run.sh).
+  Settings of the Maven build of the driver (passed with -s).
 
   Maven Central answers 429 (Too Many Requests) for long stretches to the shared IP addresses of the GitHub runners: the
   jackson-bom download failed on every attempt, retries of the transport included, before any test ran. Google's

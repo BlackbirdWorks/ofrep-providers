@@ -61,7 +61,8 @@ To wait for a change, long-poll the events (`?after=<last>&waitMs=10000`) instea
 
 ## Images
 
-`ghcr.io/blackbirdworks/ofrep-providers/<folder>`, `linux/amd64` and `linux/arm64`, one for each language. Releases are
+`ghcr.io/blackbirdworks/ofrep-providers/<folder>`, `linux/amd64` and `linux/arm64`, one for each language: `js`, `go`,
+`python`, `java` and `dotnet`. Releases are
 tagged `vX.Y.Z`, `vX.Y` and `latest`; builds of the default branch are tagged `main` and the short commit sha. The kinds
 and options of each are listed in [docs/driver.md](docs/driver.md#images-and-kinds).
 

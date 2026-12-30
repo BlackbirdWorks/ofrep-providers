@@ -1,7 +1,7 @@
 ofrep-providers
 Copyright (c) 2026 BlackbirdWorks
 
-The test suites in this repository were moved from Semaffore and Semaphore. Semaphore is a derivative work of GO
+The drivers in this repository replace test suites that were moved here from Semaffore and Semaphore. Semaphore is a derivative work of GO
 Feature Flag, and the suites of the GO Feature Flag providers go back to its tests.
 
   GO Feature Flag
