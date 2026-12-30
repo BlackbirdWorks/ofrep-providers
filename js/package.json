@@ -6,6 +6,7 @@
   "dependencies": {
     "@openfeature/core": "1.12.0",
     "@openfeature/go-feature-flag-provider": "2.3.1",
+    "@openfeature/go-feature-flag-web-provider": "0.2.11",
     "@openfeature/ofrep-provider": "0.2.5",
     "@openfeature/ofrep-web-provider": "0.4.3",
     "@openfeature/server-sdk": "1.23.0",

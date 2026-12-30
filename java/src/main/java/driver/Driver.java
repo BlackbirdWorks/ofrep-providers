@@ -28,10 +28,12 @@ public final class Driver {
             .defaultPropertyInclusion(JsonInclude.Value.construct(JsonInclude.Include.NON_NULL, JsonInclude.Include.ALWAYS))
             .build();
 
-    private static final Pattern CLIENT = Pattern.compile("/v1/clients/([^/]+)(/evaluate|/context|/events)?");
+    private static final Pattern CLIENT = Pattern.compile("/v1/clients/([^/]+)(/evaluate|/context|/events|/track)?");
     private static final Map<String, Instance> CLIENTS = new ConcurrentHashMap<>();
 
-    record Provider(String kind, String sdk, String version) {}
+    record Library(String sdk, String version) {}
+
+    record Provider(String kind, String sdk, String version, Library openfeature) {}
 
     record Health(String driver, List<Provider> providers) {}
 
@@ -72,12 +74,17 @@ public final class Driver {
     }
 
     private static Provider provider(String kind, String group, String artifact) throws IOException {
+        Library openfeature = new Library("dev.openfeature:sdk", version("dev.openfeature", "sdk"));
+        return new Provider(kind, group + ":" + artifact, version(group, artifact), openfeature);
+    }
+
+    private static String version(String group, String artifact) throws IOException {
         Properties properties = new Properties();
         String path = "/META-INF/maven/" + group + "/" + artifact + "/pom.properties";
         try (InputStream in = Driver.class.getResourceAsStream(path)) {
             properties.load(in);
         }
-        return new Provider(kind, group + ":" + artifact, properties.getProperty("version"));
+        return properties.getProperty("version");
     }
 
     static <T> T read(byte[] body, Class<T> type) {
@@ -127,6 +134,11 @@ public final class Driver {
                             answer = null;
                         }
                         case "POST /evaluate" -> answer = instance.evaluate(read(body, Instance.Evaluation.class));
+                        case "POST /track" -> {
+                            instance.requireTracking();
+                            instance.track(read(body, Instance.Tracking.class));
+                            answer = Map.of();
+                        }
                         case "PUT /context" -> throw bad("only a web SDK has a static context");
                         case "GET /events" -> answer = instance.events(exchange.getRequestURI().getQuery());
                         default -> throw new ApiException(404, "NOT_FOUND", "no such operation", null);

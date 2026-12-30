@@ -10,10 +10,12 @@ const webSdk = require('@openfeature/web-sdk');
 const { OFREPProvider } = require('@openfeature/ofrep-provider');
 const { OFREPWebProvider } = require('@openfeature/ofrep-web-provider');
 const { GoFeatureFlagProvider, EvaluationType } = require('@openfeature/go-feature-flag-provider');
+const { GoFeatureFlagWebProvider } = require('@openfeature/go-feature-flag-web-provider');
 
 /**
  * @typedef {{pollIntervalMs?: number, stream?: boolean, cache?: 'local-cache-first'|'network-first'|'disabled',
- *            timeoutMs?: number, disableDataCollection?: boolean, dataFlushIntervalMs?: number}} Options
+ *            timeoutMs?: number, disableDataCollection?: boolean, dataFlushIntervalMs?: number,
+ *            mode?: 'ws'|'sse'}} Options
  * @typedef {{kind: string, relayUrl: string, apiKey?: string, context?: object, options?: Options}} ClientConfig
  * @typedef {{flagKey: string, type: string, default: any, context?: object}} Evaluation
  * @typedef {{n: number, type: string, flagsChanged?: string[], message?: string, errorCode?: string}} Event
@@ -26,6 +28,7 @@ const OPTION_TYPES = {
   timeoutMs: 'number',
   disableDataCollection: 'boolean',
   dataFlushIntervalMs: 'number',
+  mode: 'string',
 };
 
 const goff = (evaluationType) => (config, options) =>
@@ -64,20 +67,50 @@ const KINDS = {
     create: (config, options) =>
       new OFREPProvider({ baseUrl: config.relayUrl, headers: bearer(config.apiKey), timeoutMs: options.timeoutMs }),
   },
-  goff: { sdk: GOFF_PACKAGE, options: GOFF_OPTIONS, create: goff(EvaluationType.Remote) },
+  goff: { sdk: GOFF_PACKAGE, tracks: true, options: GOFF_OPTIONS, create: goff(EvaluationType.Remote) },
   'goff-inprocess': {
     sdk: GOFF_PACKAGE,
+    tracks: true,
     options: [...GOFF_OPTIONS, 'pollIntervalMs'],
     create: goff(EvaluationType.InProcess),
+  },
+  'goff-web': {
+    sdk: '@openfeature/go-feature-flag-web-provider',
+    web: true,
+    tracks: true,
+    options: [...GOFF_OPTIONS, 'pollIntervalMs', 'mode'],
+    create: (config, options) => {
+      if (![undefined, 'ws', 'sse'].includes(options.mode)) throw bad('mode must be ws or sse');
+      return new GoFeatureFlagWebProvider({
+        endpoint: config.relayUrl,
+        apiKey: config.apiKey,
+        apiTimeout: options.timeoutMs,
+        // only used while the websocket or the event stream is down
+        pollingIntervalMs: options.pollIntervalMs,
+        mode: options.mode,
+        disableDataCollection: options.disableDataCollection,
+        dataFlushInterval: options.dataFlushIntervalMs,
+      });
+    },
   },
 };
 
 const packageVersion = (name) =>
   JSON.parse(fs.readFileSync(path.join(__dirname, 'node_modules', name, 'package.json'), 'utf8')).version;
 
+const openFeature = (web) => {
+  const sdk = web ? '@openfeature/web-sdk' : '@openfeature/server-sdk';
+  return { sdk, version: packageVersion(sdk) };
+};
+
 const HEALTH = {
   driver: 'js',
-  providers: Object.entries(KINDS).map(([kind, { sdk }]) => ({ kind, sdk, version: packageVersion(sdk) })),
+  providers: Object.entries(KINDS).map(([kind, { sdk, web }]) => ({
+    kind,
+    sdk,
+    version: packageVersion(sdk),
+    openfeature: openFeature(web),
+  })),
 };
 
 class HttpError extends Error {
@@ -146,11 +179,12 @@ async function create(id, config) {
     await close(old);
   }
   const sdk = kind.web ? webSdk : serverSdk;
-  const instance = { sdk, web: !!kind.web, domain: `${id}#${++instances}`, events: [], waiters: [], handlers: [] };
+  const instance = { sdk, tracks: !!kind.tracks, kind: config.kind, web: !!kind.web, domain: `${id}#${++instances}`, events: [], waiters: [], handlers: [] };
   try {
     if (kind.web) await sdk.OpenFeature.setContext(instance.domain, config.context || {});
     await sdk.OpenFeature.setProviderAndWait(instance.domain, kind.create(config, options));
   } catch (err) {
+    if (err instanceof HttpError) throw err;
     // the failed provider must not go on polling
     await sdk.OpenFeature.setProviderAndWait(instance.domain, new sdk.InMemoryProvider({}));
     throw new HttpError(422, err.code || 'GENERAL', err.message, err.constructor?.name || err.name);
@@ -191,6 +225,23 @@ async function evaluate(instance, body) {
   return { value, variant, reason, errorCode, errorMessage, flagMetadata };
 }
 
+// track calls the tracking API of the SDK; a web SDK tracks with its static context.
+async function track(instance, body) {
+  if (!instance.tracks) throw new HttpError(501, 'NOT_SUPPORTED', `kind ${instance.kind} does not support tracking`);
+  check(body, { name: 'string', 'context?': 'object', 'details?': 'object' });
+  if (instance.web && body.context) throw bad('a web SDK tracks with its static context');
+  let details;
+  if (body.details) {
+    check(body.details, { 'value?': 'number', 'attributes?': 'object' }, 'details');
+    const { value, attributes = {} } = body.details;
+    if (Object.hasOwn(attributes, 'value')) throw bad('details.attributes: this SDK keeps the name value for details.value');
+    details = value === undefined ? { ...attributes } : { ...attributes, value };
+  }
+  if (instance.web) instance.client.track(body.name, details);
+  else instance.client.track(body.name, body.context || {}, details);
+  return {};
+}
+
 async function changeContext(instance, body) {
   if (!instance.web) throw bad('only a web SDK has a static context');
   check(body, { context: 'object' });
@@ -217,12 +268,21 @@ async function events(instance, query) {
   return { events: instance.events.slice(after), last: instance.events.length };
 }
 
+// exact refuses a number that a JavaScript number cannot hold, so no value reaches the SDK changed.
+function exact(_key, value, { source }) {
+  if (typeof value !== 'number') return value;
+  const unsafe = /^-?\d+$/.test(source) && !Number.isSafeInteger(value);
+  if (unsafe || !Number.isFinite(value)) throw bad(`the SDK cannot take the number ${source} without changing it`);
+  return value;
+}
+
 async function readBody(req) {
   const chunks = [];
   for await (const chunk of req) chunks.push(chunk);
   try {
-    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'), exact);
   } catch (err) {
+    if (err instanceof HttpError) throw err;
     throw bad(`the body is not JSON: ${err.message}`);
   }
 }
@@ -230,7 +290,7 @@ async function readBody(req) {
 async function route(req) {
   const url = new URL(req.url, 'http://driver');
   if (req.method === 'GET' && url.pathname === '/v1/health') return [200, HEALTH];
-  const match = /^\/v1\/clients\/([^/]+)(\/evaluate|\/context|\/events)?$/.exec(url.pathname);
+  const match = /^\/v1\/clients\/([^/]+)(\/evaluate|\/context|\/events|\/track)?$/.exec(url.pathname);
   if (!match) throw new HttpError(404, 'NOT_FOUND', 'no such path');
   const [, id, action] = match;
   const route = `${req.method} ${action || ''}`;
@@ -244,6 +304,8 @@ async function route(req) {
       return [204];
     case 'POST /evaluate':
       return [200, await evaluate(instance, await readBody(req))];
+    case 'POST /track':
+      return [200, await track(instance, await readBody(req))];
     case 'PUT /context':
       return [200, await changeContext(instance, await readBody(req))];
     case 'GET /events':

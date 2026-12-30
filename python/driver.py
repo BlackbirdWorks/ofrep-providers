@@ -1,6 +1,7 @@
 """The driver of the Python provider: the contract of docs/driver.md. It asserts nothing."""
 
 import json
+import math
 import os
 import threading
 from dataclasses import asdict, dataclass, field
@@ -17,6 +18,7 @@ from openfeature.event import EventDetails, ProviderEvent
 from openfeature.provider.no_op_provider import NoOpProvider
 
 SDK = "openfeature-provider-ofrep"
+OPENFEATURE_SDK = "openfeature-sdk"
 KIND = "ofrep"
 MAX_WAIT_MS = 60_000
 
@@ -80,6 +82,13 @@ def typed(cls: type, body: Any) -> Any:
     return value
 
 
+def finite(text: str) -> float:
+    number = float(text)
+    if not math.isfinite(number):
+        raise bad(f"the SDK cannot take the number {text} without changing it")
+    return number
+
+
 class Instance:
     def __init__(self, domain: str):
         self.domain = domain
@@ -125,8 +134,14 @@ class Instance:
             raise bad(f"default is not a {request.type}")
         if request.type == "float":
             default = float(default)
+        # only a non-empty string can be the targeting key of the SDK; any other stays an attribute, as it was sent
         attributes = dict(request.context)
-        context = EvaluationContext(attributes.pop("targetingKey", None), attributes)
+        key = attributes.get("targetingKey")
+        if isinstance(key, str) and key:
+            del attributes["targetingKey"]
+        else:
+            key = None
+        context = EvaluationContext(key, attributes)
         details = method(request.flagKey, default, context)
         answer = {
             "value": details.value,
@@ -197,7 +212,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def body(self) -> Any:
         try:
-            return json.loads(self.raw)
+            return json.loads(self.raw, parse_float=finite, parse_constant=finite)
         except ValueError as error:
             raise bad(f"the body is not JSON: {error}") from error
 
@@ -205,7 +220,9 @@ class Handler(BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         parts = url.path.strip("/").split("/")
         if self.command == "GET" and parts == ["v1", "health"]:
-            return 200, {"driver": "python", "providers": [{"kind": KIND, "sdk": SDK, "version": version(SDK)}]}
+            openfeature = {"sdk": OPENFEATURE_SDK, "version": version(OPENFEATURE_SDK)}
+            provider = {"kind": KIND, "sdk": SDK, "version": version(SDK), "openfeature": openfeature}
+            return 200, {"driver": "python", "providers": [provider]}
         if len(parts) not in (3, 4) or parts[:2] != ["v1", "clients"]:
             raise ApiError(404, "NOT_FOUND", "no such path")
         client_id, action = parts[2], parts[3] if len(parts) == 4 else ""
@@ -219,6 +236,9 @@ class Handler(BaseHTTPRequestHandler):
             case "POST", "evaluate":
                 instance = find(client_id)
                 return 200, instance.evaluate(typed(Evaluation, self.body()))
+            case "POST", "track":
+                find(client_id)
+                raise ApiError(501, "NOT_SUPPORTED", f"kind {KIND} does not support tracking")
             case "PUT", "context":
                 find(client_id)
                 raise bad("only a web SDK has a static context")

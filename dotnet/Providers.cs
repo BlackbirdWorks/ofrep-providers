@@ -24,9 +24,11 @@ internal static class Providers
 
     private static Provider Of<T>(string kind, string package)
     {
-        var version = typeof(T).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
-        return new Provider(kind, package, version.Split('+')[0]);
+        return new Provider(kind, package, Version<T>(), new Library("OpenFeature", Version<Api>()));
     }
+
+    private static string Version<T>() =>
+        typeof(T).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
 
     public static FeatureProvider Create(ClientConfig config)
     {
@@ -131,6 +133,11 @@ internal sealed class Recorded(FeatureProvider inner) : FeatureProvider
     public override Metadata? GetMetadata() => inner.GetMetadata();
 
     public override IImmutableList<Hook> GetProviderHooks() => inner.GetProviderHooks();
+
+    public override void Track(
+        string trackingEventName, EvaluationContext? evaluationContext = null,
+        TrackingEventDetails? trackingEventDetails = null) =>
+        inner.Track(trackingEventName, evaluationContext, trackingEventDetails);
 
     public override async Task InitializeAsync(EvaluationContext context, CancellationToken cancellationToken = default)
     {

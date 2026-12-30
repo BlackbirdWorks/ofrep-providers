@@ -13,14 +13,16 @@ internal sealed class Instance
     private static long _domains;
 
     private readonly string _domain;
+    private readonly string _kind;
     private readonly FeatureClient _client;
     private readonly List<Event> _events = [];
     private readonly Dictionary<ProviderEventTypes, OpenFeature.Model.EventHandlerDelegate> _handlers = [];
     private TaskCompletionSource _changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    private Instance(string domain)
+    private Instance(string domain, string kind)
     {
         _domain = domain;
+        _kind = kind;
         _client = Api.Instance.GetClient(domain);
     }
 
@@ -44,7 +46,7 @@ internal sealed class Instance
             throw Refused(failure);
         }
 
-        var instance = new Instance(domain);
+        var instance = new Instance(domain, config.Kind);
         instance.Listen(ProviderEventTypes.ProviderReady, "ready");
         instance.Listen(ProviderEventTypes.ProviderConfigurationChanged, "configurationChanged");
         instance.Listen(ProviderEventTypes.ProviderError, "error");
@@ -108,20 +110,7 @@ internal sealed class Instance
 
     public async Task<Details> EvaluateAsync(Evaluation request)
     {
-        var context = EvaluationContext.Builder();
-        foreach (var (name, value) in request.Context ?? [])
-        {
-            if (name == "targetingKey" && value.ValueKind == JsonValueKind.String)
-            {
-                context.SetTargetingKey(value.GetString()!);
-            }
-            else
-            {
-                context.Set(name, ToValue(value));
-            }
-        }
-
-        var built = context.Build();
+        var built = Context(request.Context);
         var key = request.FlagKey;
         var def = request.Default;
         try
@@ -143,6 +132,47 @@ internal sealed class Instance
         }
     }
 
+    // the context as the caller sent it: a targetingKey of any type stays what it is, and the SDK judges it
+    private static EvaluationContext Context(Dictionary<string, JsonElement>? sent)
+    {
+        var context = EvaluationContext.Builder();
+        foreach (var (name, value) in sent ?? [])
+        {
+            context.Set(name, ToValue(value));
+        }
+
+        return context.Build();
+    }
+
+    public void RequireTracking()
+    {
+        if (_kind is not ("goff" or "goff-inprocess"))
+        {
+            throw new ApiException(501, "NOT_SUPPORTED", $"kind {_kind} does not support tracking", null);
+        }
+    }
+
+    public void Track(Tracking request)
+    {
+        if (string.IsNullOrEmpty(request.Name))
+        {
+            throw ApiException.Bad("name is required");
+        }
+
+        var details = TrackingEventDetails.Builder();
+        if (request.Details?.Value is { } amount)
+        {
+            details.SetValue(amount);
+        }
+
+        foreach (var (name, value) in request.Details?.Attributes ?? [])
+        {
+            details.Set(name, ToValue(value));
+        }
+
+        _client.Track(request.Name, Context(request.Context), details.Build());
+    }
+
     private static Details Answer<T>(FlagEvaluationDetails<T> details, Func<T, object?> plain) => new(
         plain(details.Value), details.Variant, details.Reason, Providers.Code(details.ErrorType), details.ErrorMessage,
         Providers.Metadata(details.FlagMetadata));
@@ -151,12 +181,27 @@ internal sealed class Instance
     {
         JsonValueKind.True or JsonValueKind.False => new Value(element.GetBoolean()),
         JsonValueKind.String => new Value(element.GetString()!),
-        JsonValueKind.Number => element.TryGetInt32(out var n) ? new Value(n) : new Value(element.GetDouble()),
+        JsonValueKind.Number => Number(element),
         JsonValueKind.Array => new Value(element.EnumerateArray().Select(ToValue).ToList()),
         JsonValueKind.Object => new Value(new Structure(
             element.EnumerateObject().ToDictionary(p => p.Name, p => ToValue(p.Value)))),
         _ => new Value(),
     };
+
+    // the SDK holds an int or a double: a number that neither holds exactly is refused rather than rounded
+    private static Value Number(JsonElement element)
+    {
+        if (element.TryGetInt32(out var n))
+        {
+            return new Value(n);
+        }
+
+        var whole = element.GetRawText().AsSpan().IndexOfAny('.', 'e', 'E') < 0;
+        var number = element.GetDouble();
+        return double.IsFinite(number) && (!whole || Math.Abs(number) < 9007199254740992d)
+            ? new Value(number)
+            : throw ApiException.Bad($"the SDK cannot take the number {element.GetRawText()} without changing it");
+    }
 
     private static object? Plain(Value? value) => value switch
     {
