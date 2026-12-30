@@ -170,6 +170,7 @@ def create(client_id: str, config: ClientConfig) -> dict[str, Any]:
         api.set_provider_and_wait(
             OFREPProvider(config.relayUrl, headers_factory=lambda: headers, **timeout), domain)
     except Exception as error:
+        api.set_provider(NoOpProvider(), domain)  # the failed provider must not stay bound
         code = getattr(error, "error_code", None)
         raise ApiError(422, code.value if code else "GENERAL", str(error), type(error).__name__) from error
     instance = Instance(domain)

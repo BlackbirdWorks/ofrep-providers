@@ -151,6 +151,8 @@ async function create(id, config) {
     if (kind.web) await sdk.OpenFeature.setContext(instance.domain, config.context || {});
     await sdk.OpenFeature.setProviderAndWait(instance.domain, kind.create(config, options));
   } catch (err) {
+    // the failed provider must not go on polling
+    await sdk.OpenFeature.setProviderAndWait(instance.domain, new sdk.InMemoryProvider({}));
     throw new HttpError(422, err.code || 'GENERAL', err.message, err.constructor?.name || err.name);
   }
   instance.client = sdk.OpenFeature.getClient(instance.domain);
