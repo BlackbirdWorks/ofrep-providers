@@ -90,6 +90,13 @@ app.MapPost("/v1/clients/{id}/evaluate", async (string id, HttpRequest request) 
     var instance = Find(id);
     return Results.Json(await instance.EvaluateAsync(await Read<Evaluation>(request)), json);
 });
+app.MapPost("/v1/clients/{id}/track", async (string id, HttpRequest request) =>
+{
+    var instance = Find(id);
+    instance.RequireTracking();
+    instance.Track(await Read<Tracking>(request));
+    return Results.Json(new Dictionary<string, object>(), json);
+});
 app.MapPut("/v1/clients/{id}/context", IResult (string id) =>
 {
     Find(id);

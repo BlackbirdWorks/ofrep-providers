@@ -11,6 +11,11 @@ internal sealed record ClientConfig(string Kind, string RelayUrl, string? ApiKey
 internal sealed record Evaluation(
     string FlagKey, string Type, JsonElement Default, Dictionary<string, JsonElement>? Context = null);
 
+internal sealed record TrackingDetails(double? Value = null, Dictionary<string, JsonElement>? Attributes = null);
+
+internal sealed record Tracking(
+    string Name, Dictionary<string, JsonElement>? Context = null, TrackingDetails? Details = null);
+
 internal sealed record Details(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] object? Value,
     string? Variant, string? Reason, string? ErrorCode, string? ErrorMessage, object? FlagMetadata);
@@ -19,7 +24,9 @@ internal sealed record Event(int N, string Type, IReadOnlyList<string>? FlagsCha
 
 internal sealed record Events([property: JsonPropertyName("events")] IReadOnlyList<Event> Items, int Last);
 
-internal sealed record Provider(string Kind, string Sdk, string Version);
+internal sealed record Library(string Sdk, string Version);
+
+internal sealed record Provider(string Kind, string Sdk, string Version, Library Openfeature);
 
 internal sealed record Health(string Driver, IReadOnlyList<Provider> Providers);
 

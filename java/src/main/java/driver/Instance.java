@@ -14,11 +14,13 @@ import dev.openfeature.sdk.EventDetails;
 import dev.openfeature.sdk.FeatureProvider;
 import dev.openfeature.sdk.FlagEvaluationDetails;
 import dev.openfeature.sdk.ImmutableContext;
+import dev.openfeature.sdk.MutableTrackingEventDetails;
 import dev.openfeature.sdk.NoOpProvider;
 import dev.openfeature.sdk.OpenFeatureAPI;
 import dev.openfeature.sdk.ProviderEvent;
 import dev.openfeature.sdk.Value;
 import dev.openfeature.sdk.exceptions.OpenFeatureError;
+import java.math.BigInteger;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -45,6 +47,10 @@ final class Instance {
         }
     }
 
+    record Details(Number value, Map<String, Object> attributes) {}
+
+    record Tracking(String name, Map<String, Object> context, Details details) {}
+
     record Event(int n, String type, List<String> flagsChanged, String message, String errorCode) {}
 
     record Events(List<Event> events, int last) {}
@@ -53,12 +59,14 @@ final class Instance {
     private static final AtomicLong DOMAINS = new AtomicLong();
 
     private final String domain;
+    private final String kind;
     private final Client client;
     private final List<Event> events = new ArrayList<>();
     private final Map<ProviderEvent, Consumer<EventDetails>> handlers = new LinkedHashMap<>();
 
-    private Instance(String domain) {
+    private Instance(String domain, String kind) {
         this.domain = domain;
+        this.kind = kind;
         this.client = API.getClient(domain);
     }
 
@@ -78,7 +86,7 @@ final class Instance {
             String code = e instanceof OpenFeatureError error ? error.getErrorCode().name() : "GENERAL";
             throw new Driver.ApiException(422, code, String.valueOf(e.getMessage()), e.getClass().getName());
         }
-        Instance instance = new Instance(domain);
+        Instance instance = new Instance(domain, config.kind());
         instance.listen(ProviderEvent.PROVIDER_READY, "ready");
         instance.listen(ProviderEvent.PROVIDER_CONFIGURATION_CHANGED, "configurationChanged");
         instance.listen(ProviderEvent.PROVIDER_ERROR, "error");
@@ -189,13 +197,7 @@ final class Instance {
         if (request.flagKey() == null || request.type() == null || def == null) {
             throw Driver.bad("flagKey, type and default are required");
         }
-        Map<String, Object> attributes = request.context() == null ? new HashMap<>() : new HashMap<>(request.context());
-        Object targetingKey = attributes.remove("targetingKey");
-        Map<String, Value> values = new HashMap<>();
-        attributes.forEach((name, value) -> values.put(name, toValue(value)));
-        var context = targetingKey == null
-                ? new ImmutableContext(values)
-                : new ImmutableContext(targetingKey.toString(), values);
+        var context = context(request.context());
         String flag = request.flagKey();
         return switch (request.type()) {
             case "boolean" -> answer(client.getBooleanDetails(flag, expect(def, def.isBoolean()).booleanValue(), context));
@@ -208,6 +210,39 @@ final class Instance {
         };
     }
 
+    // the context as the caller sent it: a targetingKey of any type stays what it is, and the SDK judges it
+    private static ImmutableContext context(Map<String, Object> sent) {
+        return new ImmutableContext(values(sent));
+    }
+
+    private static Map<String, Value> values(Map<?, ?> sent) {
+        Map<String, Value> values = new HashMap<>();
+        if (sent != null) {
+            sent.forEach((name, value) -> values.put(name.toString(), toValue(value)));
+        }
+        return values;
+    }
+
+    void requireTracking() {
+        if (kind.equals("ofrep")) {
+            throw new Driver.ApiException(501, "NOT_SUPPORTED", "kind " + kind + " does not support tracking", null);
+        }
+    }
+
+    void track(Tracking request) {
+        if (request.name() == null || request.name().isEmpty()) {
+            throw Driver.bad("name is required");
+        }
+        Details sent = request.details();
+        var details = sent == null || sent.value() == null
+                ? new MutableTrackingEventDetails()
+                : new MutableTrackingEventDetails(sent.value());
+        if (sent != null) {
+            values(sent.attributes()).forEach(details::add);
+        }
+        client.track(request.name(), context(request.context()), details);
+    }
+
     private static JsonNode expect(JsonNode value, boolean matches) {
         if (!matches) {
             throw Driver.bad("default does not have the type of the request");
@@ -218,14 +253,17 @@ final class Instance {
     private static Value toValue(Object value) {
         try {
             if (value instanceof Map<?, ?> map) {
-                Map<String, Value> fields = new HashMap<>();
-                map.forEach((name, item) -> fields.put(name.toString(), toValue(item)));
-                return new Value(new dev.openfeature.sdk.ImmutableStructure(fields));
+                return new Value(new dev.openfeature.sdk.ImmutableStructure(values(map)));
             }
             if (value instanceof List<?> list) {
                 return new Value(list.stream().map(Instance::toValue).toList());
             }
+            if (value instanceof BigInteger || value instanceof Double number && !Double.isFinite(number)) {
+                throw Driver.bad("the SDK cannot take the number " + value + " without changing it");
+            }
             return value == null ? new Value() : Value.objectToValue(value);
+        } catch (Driver.ApiException e) {
+            throw e;
         } catch (Exception e) {
             throw Driver.bad("unsupported value: " + e.getMessage());
         }

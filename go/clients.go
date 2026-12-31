@@ -68,10 +68,27 @@ type event struct {
 	ErrorCode    string   `json:"errorCode,omitempty"`
 }
 
-type provider struct {
-	Kind    string `json:"kind"`
+type library struct {
 	SDK     string `json:"sdk"`
 	Version string `json:"version"`
+}
+
+type provider struct {
+	Kind        string  `json:"kind"`
+	SDK         string  `json:"sdk"`
+	Version     string  `json:"version"`
+	OpenFeature library `json:"openfeature"`
+}
+
+type trackingDetails struct {
+	Value      *json.Number   `json:"value"`
+	Attributes map[string]any `json:"attributes"`
+}
+
+type tracking struct {
+	Name    string           `json:"name"`
+	Context map[string]any   `json:"context"`
+	Details *trackingDetails `json:"details"`
 }
 
 type health struct {
@@ -81,6 +98,7 @@ type health struct {
 
 // instance is one SDK client with the events it has seen.
 type instance struct {
+	kind   string
 	domain string
 	client *openfeature.Client
 
@@ -139,8 +157,11 @@ func moduleVersion(path string) string {
 func providers() health {
 	const contrib = "github.com/open-feature/go-sdk-contrib/providers/"
 
+	const sdk = "github.com/open-feature/go-sdk"
+
+	of := library{SDK: sdk, Version: moduleVersion(sdk)}
 	entry := func(kind, module string) provider {
-		return provider{Kind: kind, SDK: module, Version: moduleVersion(module)}
+		return provider{Kind: kind, SDK: module, Version: moduleVersion(module), OpenFeature: of}
 	}
 
 	return health{Driver: "go", Providers: []provider{
@@ -243,7 +264,7 @@ func (d *driver) create(ctx context.Context, id string, c clientConfig) error {
 
 	d.remove(id)
 
-	i := &instance{domain: id + "#" + strconv.FormatInt(d.domains.Add(1), 10), changed: make(chan struct{})}
+	i := &instance{kind: c.Kind, domain: id + "#" + strconv.FormatInt(d.domains.Add(1), 10), changed: make(chan struct{})}
 
 	ctx, cancel := context.WithTimeout(ctx, readyTimeout)
 	defer cancel()
@@ -301,28 +322,104 @@ func (d *driver) find(id string) (*instance, error) {
 	return i, nil
 }
 
-// plain turns the json.Numbers of a context into int64 where they are whole, float64 otherwise.
-func plain(v any) any {
+// plain turns the json.Numbers of a context into int64 or uint64 where they are whole, float64 otherwise. A number
+// that none of them holds is refused rather than rounded.
+func plain(v any) (any, error) {
 	switch value := v.(type) {
 	case json.Number:
-		if n, err := value.Int64(); err == nil {
-			return n
-		}
-
-		f, _ := value.Float64()
-
-		return f
+		return number(value)
 	case map[string]any:
 		for k, item := range value {
-			value[k] = plain(item)
+			converted, err := plain(item)
+			if err != nil {
+				return nil, err
+			}
+
+			value[k] = converted
 		}
 	case []any:
 		for k, item := range value {
-			value[k] = plain(item)
+			converted, err := plain(item)
+			if err != nil {
+				return nil, err
+			}
+
+			value[k] = converted
 		}
 	}
 
-	return v
+	return v, nil
+}
+
+func number(value json.Number) (any, error) {
+	if !strings.ContainsAny(value.String(), ".eE") {
+		if n, err := value.Int64(); err == nil {
+			return n, nil
+		}
+
+		if n, err := strconv.ParseUint(value.String(), 10, 64); err == nil {
+			return n, nil
+		}
+	} else if f, err := value.Float64(); err == nil {
+		return f, nil
+	}
+
+	return nil, badRequest("the SDK cannot take the number %s without changing it", value)
+}
+
+// evaluationContext is the context as the caller sent it: only a non-empty string can be the targeting key of the
+// SDK, so any other targetingKey stays an attribute of the same name and type.
+func evaluationContext(sent map[string]any) (openfeature.EvaluationContext, error) {
+	if _, err := plain(sent); err != nil {
+		return openfeature.EvaluationContext{}, err
+	}
+
+	if key, ok := sent["targetingKey"].(string); ok && key != "" {
+		delete(sent, "targetingKey")
+
+		return openfeature.NewEvaluationContext(key, sent), nil
+	}
+
+	return openfeature.NewTargetlessEvaluationContext(sent), nil
+}
+
+// track calls the tracking API of the SDK.
+func (i *instance) track(ctx context.Context, t tracking) error {
+	if t.Name == "" {
+		return badRequest("name is required")
+	}
+
+	attrs, err := evaluationContext(t.Context)
+	if err != nil {
+		return err
+	}
+
+	var value float64
+
+	var attributes map[string]any
+
+	if t.Details != nil {
+		if t.Details.Value != nil {
+			if value, err = t.Details.Value.Float64(); err != nil {
+				return badRequest("details.value: %v", err)
+			}
+		}
+
+		if _, err := plain(t.Details.Attributes); err != nil {
+			return err
+		}
+
+		attributes = t.Details.Attributes
+	}
+
+	details := openfeature.NewTrackingEventDetails(value)
+	for name, item := range attributes {
+		details = details.Add(name, item)
+	}
+
+	i.client.Track(ctx, t.Name, attrs, details)
+
+	return nil
 }
 
 func toDetails[T any](d openfeature.GenericEvaluationDetails[T]) details {
@@ -353,11 +450,10 @@ func (i *instance) evaluate(ctx context.Context, e evaluation) (details, error) 
 		return details{}, badRequest("flagKey and default are required")
 	}
 
-	targetingKey, _ := e.Context["targetingKey"].(string)
-	delete(e.Context, "targetingKey")
-	plain(e.Context)
-
-	attrs := openfeature.NewEvaluationContext(targetingKey, e.Context)
+	attrs, err := evaluationContext(e.Context)
+	if err != nil {
+		return details{}, err
+	}
 
 	switch e.Type {
 	case "boolean":
@@ -477,6 +573,27 @@ func (d *driver) handler() http.Handler {
 		}
 
 		reply(w, http.StatusOK, got, err)
+	})
+	mux.HandleFunc("POST /v1/clients/{id}/track", func(w http.ResponseWriter, r *http.Request) {
+		var t tracking
+
+		i, err := d.find(r.PathValue("id"))
+		if err == nil && i.kind == kindOFREP {
+			err = &apiError{
+				status: http.StatusNotImplemented, Code: "NOT_SUPPORTED",
+				Message: "kind " + i.kind + " does not support tracking",
+			}
+		}
+
+		if err == nil {
+			err = decode(r, &t)
+		}
+
+		if err == nil {
+			err = i.track(r.Context(), t)
+		}
+
+		reply(w, http.StatusOK, map[string]any{}, err)
 	})
 	mux.HandleFunc("PUT /v1/clients/{id}/context", func(w http.ResponseWriter, r *http.Request) {
 		_, err := d.find(r.PathValue("id"))

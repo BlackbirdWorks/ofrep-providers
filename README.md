@@ -19,6 +19,7 @@ with each client instance.
 | `PUT /v1/clients/{id}` | create an SDK instance (`kind`, `relayUrl`, `apiKey`, `context`, `options`); answers when ready |
 | `POST /v1/clients/{id}/evaluate` | the SDK's evaluation details |
 | `PUT /v1/clients/{id}/context` | change the static context (web SDKs) |
+| `POST /v1/clients/{id}/track` | send a tracking event (GO Feature Flag kinds) |
 | `GET /v1/clients/{id}/events?after=&waitMs=` | provider events, long poll |
 | `DELETE /v1/clients/{id}` | shut the instance down |
 
@@ -94,9 +95,9 @@ A relay repository pins the images in a compose file, by version and digest (cop
 # provider_tests/images/compose.yaml
 services:
   go:
-    image: ghcr.io/blackbirdworks/ofrep-providers/go:v0.2.0@sha256:<digest>
+    image: ghcr.io/blackbirdworks/ofrep-providers/go:v0.3.0@sha256:<digest>
   js:
-    image: ghcr.io/blackbirdworks/ofrep-providers/js:v0.2.0@sha256:<digest>
+    image: ghcr.io/blackbirdworks/ofrep-providers/js:v0.3.0@sha256:<digest>
 ```
 
 Dependabot then proposes one pull request per release, with every image in it:
