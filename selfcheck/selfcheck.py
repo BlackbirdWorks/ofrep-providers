@@ -297,7 +297,8 @@ def locked(driver):
         return {f"{d.findtext('m:groupId', '', ns)}:{d.findtext('m:artifactId', '', ns)}": d.findtext("m:version", "", ns)
                 for d in root.findall("m:dependencies/m:dependency", ns)}
     frameworks = json.loads((directory / "packages.lock.json").read_text())["dependencies"]
-    return {name: item.get("resolved") for name, item in frameworks["net9.0"].items()}
+    expect(len(frameworks) == 1, f"expected one target framework in packages.lock.json, got {list(frameworks)}")
+    return {name: item.get("resolved") for name, item in next(iter(frameworks.values())).items()}
 
 
 def check_versions(health):
