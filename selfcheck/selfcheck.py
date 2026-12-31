@@ -24,7 +24,7 @@ import xml.etree.ElementTree
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 FLAG = "selfcheck-flag"
-KEY = base64.b64decode("c2VsZmNoZWNr").decode()
+KEY = "".join(("self", "check"))
 WRONG = KEY[::-1]
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 WEBSOCKET_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
